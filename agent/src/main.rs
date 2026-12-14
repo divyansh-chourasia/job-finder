@@ -40,6 +40,9 @@ struct Profile {
     good_locations: Vec<String>,
     domain_bonus: Vec<String>,
     exclude: Vec<String>,
+    /// Drop any job whose title contains one of these (whole words), e.g. "full stack"
+    #[serde(default)]
+    exclude_titles: Vec<String>,
     /// Google Alerts RSS feeds set to "Deliver to: RSS feed"
     #[serde(default)]
     alert_feeds: Vec<String>,
@@ -330,6 +333,13 @@ fn has_word(text: &str, word: &str) -> bool {
     } else {
         text.contains(word)
     }
+}
+
+fn title_excluded(p: &Profile, title: &str) -> bool {
+    let t = title.to_lowercase();
+    p.exclude_titles
+        .iter()
+        .any(|x| has_word(&t, &x.to_lowercase()))
 }
 
 fn valid_email(e: &str) -> bool {
@@ -1354,6 +1364,15 @@ async fn main() -> Result<()> {
             before
         );
     }
+    if !p.exclude_titles.is_empty() {
+        let before = found.len();
+        found.retain(|j| !title_excluded(&p, &j.title));
+        println!(
+            "Drop excluded titles: {} of {} kept",
+            found.len(),
+            before
+        );
+    }
     let before = found.len();
     found.retain_mut(|j| match post_age_days(&j.posted, today_d) {
         Some(age) if age > p.max_post_age_days => false,
@@ -1444,6 +1463,7 @@ async fn main() -> Result<()> {
     let max_age = p.max_post_age_days;
     db.jobs.retain(|j| {
         (j.first_seen.is_empty() || j.first_seen >= cutoff)
+            && !title_excluded(&p, &j.title)
             && post_age_days(&j.posted, today_d).is_none_or(|a| a <= max_age)
             && (!p.require_skill_match || {
                 let text = format!("{} {}", j.title, j.summary).to_lowercase();
@@ -1512,6 +1532,24 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excluded_titles() {
+        let p: Profile = serde_json::from_value(json!({
+            "name": "A", "email": "a@x.com", "experience_years": 2.5, "summary": "",
+            "searches": [], "core_skills": [], "ai_skills": [], "good_titles": [],
+            "good_locations": [], "domain_bonus": [], "exclude": [],
+            "exclude_titles": ["full stack", "fullstack", "ui", "lead", "frontend"],
+            "keep_days": 10, "max_ai_scores_per_run": 1, "max_cover_letters_per_run": 1,
+            "min_score_for_cover_letter": 60
+        }))
+        .unwrap();
+        assert!(title_excluded(&p, "Full Stack Engineer"));
+        assert!(title_excluded(&p, "Lead Fullstack Engineer (Node + React)"));
+        assert!(title_excluded(&p, "UI+Node/Python Developer"));
+        assert!(!title_excluded(&p, "Solutions Engineer, Payments"));
+        assert!(!title_excluded(&p, "Backend Engineer (Node.js)"));
+        assert!(!title_excluded(&p, "Team Leader Solutions")); // whole words only
+    }
     #[test]
     fn dates() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();

@@ -97,6 +97,8 @@ Add up to 10 alerts. Good ones:
 ## Only relevant jobs
 `require_skill_match: true` drops any job whose title and summary mention none of your `core_skills` or `ai_skills`. This removes results like building architects, interior designers, sales and writing jobs. Set it to `false` to keep everything.
 
+`exclude_titles` drops any job whose title contains one of its words or phrases (whole words, e.g. `full stack`, `frontend`, `lead`), even if the AI would score it high. It also removes matching jobs already on the dashboard at the next run.
+
 ## Only recent jobs
 - `max_post_age_days` (default **10**) in `profile.json`: jobs posted earlier are dropped, both new ones and ones already on the dashboard. "3 days ago" style dates are turned into real dates.
 - `keep_days` (default **10**): jobs are removed 10 days after they were first found. Your Applied / Interview counts stay, because they're saved in your browser.
