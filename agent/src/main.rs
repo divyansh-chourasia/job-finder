@@ -760,6 +760,11 @@ fn tidy_job(
         summary = text;
     }
     summary = strip_html(&summary);
+    // Hiring posts often have no summary: keep the full original text so skill
+    // matching and AI scoring still see it after the title is shortened
+    if summary.is_empty() {
+        summary = title.clone();
+    }
     let (t, c) = tidy_title(&title, &company);
     title = t;
     company = c;
@@ -1866,6 +1871,8 @@ mod tests {
         assert_eq!((ti.as_str(), co.as_str()), ("Developer Relations Engineer", "Dodo Payments"));
         let (ti, co, _, _) = t("Hiring: DevRel at Celesto Celesto gives AI agents a computer.", "");
         assert_eq!((ti.as_str(), co.as_str()), ("DevRel", "Celesto"));
+        let (_, _, _, su) = t("Hiring: DevRel at Celesto Celesto gives AI agents a computer.", "");
+        assert!(su.contains("AI agents"));
         let (ti, _, lo, _) = t(
             "Remote Forward-Deployed AI Engineer, Agentic Solutions | United States | JobLeads.com",
             "",
