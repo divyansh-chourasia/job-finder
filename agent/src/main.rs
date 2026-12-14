@@ -352,7 +352,9 @@ fn has_word(text: &str, word: &str) -> bool {
 
 fn title_excluded(p: &Profile, title: &str) -> bool {
     let t = title.to_lowercase();
-    p.exclude_titles.iter().any(|x| has_word(&t, &x.to_lowercase()))
+    p.exclude_titles
+        .iter()
+        .any(|x| has_word(&t, &x.to_lowercase()))
 }
 
 fn valid_email(e: &str) -> bool {
@@ -796,9 +798,10 @@ fn tidy_job(
     }
     // "Google DeepMind is hiring a Staff DevRel Engineer to join…"
     if company.is_empty() {
-        if let Some(c) = Regex::new(r"^(.{2,60}?) is hiring (?:an? )?(.+?)(?: to | for | in |[.!]|$)")
-            .unwrap()
-            .captures(&title)
+        if let Some(c) =
+            Regex::new(r"^(.{2,60}?) is hiring (?:an? )?(.+?)(?: to | for | in |[.!]|$)")
+                .unwrap()
+                .captures(&title)
         {
             company = c[1].trim().to_string();
             title = c[2].trim().to_string();
@@ -851,9 +854,30 @@ fn looks_like_place(text: &str) -> bool {
     let t = text.to_lowercase();
     t.split_whitespace().count() <= 5
         && [
-            "india", "remote", "united", "states", "kingdom", "usa", "uk", "europe", "worldwide",
-            "anywhere", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "chennai",
-            "delhi", "noida", "gurugram", "gurgaon", "singapore", "canada", "germany", "poland",
+            "india",
+            "remote",
+            "united",
+            "states",
+            "kingdom",
+            "usa",
+            "uk",
+            "europe",
+            "worldwide",
+            "anywhere",
+            "bengaluru",
+            "bangalore",
+            "hyderabad",
+            "pune",
+            "mumbai",
+            "chennai",
+            "delhi",
+            "noida",
+            "gurugram",
+            "gurgaon",
+            "singapore",
+            "canada",
+            "germany",
+            "poland",
         ]
         .iter()
         .any(|w| has_word(&t, w))
@@ -1862,16 +1886,31 @@ mod tests {
         assert_eq!(ti, "Integration Engineer");
         assert_eq!(co, "Accenture in India");
         assert_eq!(lo, "Bengaluru, Karnataka, India");
-        let (ti, co, _, _) = t("Remote CX Agentic Forward Deployed Engineer at Veryon | RemoteFront", "");
-        assert_eq!((ti.as_str(), co.as_str()), ("Remote CX Agentic Forward Deployed Engineer", "Veryon"));
+        let (ti, co, _, _) = t(
+            "Remote CX Agentic Forward Deployed Engineer at Veryon | RemoteFront",
+            "",
+        );
+        assert_eq!(
+            (ti.as_str(), co.as_str()),
+            ("Remote CX Agentic Forward Deployed Engineer", "Veryon")
+        );
         let (ti, co, _, _) = t(
             "We're hiring a Developer Relations Engineer at Dodo Payments. Bangalore, in-office.",
             "",
         );
-        assert_eq!((ti.as_str(), co.as_str()), ("Developer Relations Engineer", "Dodo Payments"));
-        let (ti, co, _, _) = t("Hiring: DevRel at Celesto Celesto gives AI agents a computer.", "");
+        assert_eq!(
+            (ti.as_str(), co.as_str()),
+            ("Developer Relations Engineer", "Dodo Payments")
+        );
+        let (ti, co, _, _) = t(
+            "Hiring: DevRel at Celesto Celesto gives AI agents a computer.",
+            "",
+        );
         assert_eq!((ti.as_str(), co.as_str()), ("DevRel", "Celesto"));
-        let (_, _, _, su) = t("Hiring: DevRel at Celesto Celesto gives AI agents a computer.", "");
+        let (_, _, _, su) = t(
+            "Hiring: DevRel at Celesto Celesto gives AI agents a computer.",
+            "",
+        );
         assert!(su.contains("AI agents"));
         let (ti, _, lo, _) = t(
             "Remote Forward-Deployed AI Engineer, Agentic Solutions | United States | JobLeads.com",
@@ -1894,13 +1933,22 @@ mod tests {
             "Google DeepMind is hiring a Staff Developer Relations Engineer to join the team",
             "",
         );
-        assert_eq!((ti.as_str(), co.as_str()), ("Staff Developer Relations Engineer", "Google DeepMind"));
+        assert_eq!(
+            (ti.as_str(), co.as_str()),
+            ("Staff Developer Relations Engineer", "Google DeepMind")
+        );
         let (ti, _, lo, _) = t("We’re Hiring: Senior DevRel Engineer | Subhash Chandra", "");
         assert_eq!((ti.as_str(), lo.as_str()), ("Senior DevRel Engineer", ""));
         let (_, _, _, su) = t("Engineer", "Veryon is hiring&nbsp;... Jobs &middot; More");
         assert_eq!(su, "Veryon is hiring... Jobs · More");
-        assert!(!mentions_hiring("1 in 4 Hacker News Hiring Posts Now Mention AI Agents", "Bar chart: skills"));
-        assert!(mentions_hiring("Engineer", "Veryon's CX organization is hiring an engineer"));
+        assert!(!mentions_hiring(
+            "1 in 4 Hacker News Hiring Posts Now Mention AI Agents",
+            "Bar chart: skills"
+        ));
+        assert!(mentions_hiring(
+            "Engineer",
+            "Veryon's CX organization is hiring an engineer"
+        ));
     }
     #[test]
     fn closed_text() {
