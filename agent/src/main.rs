@@ -337,9 +337,7 @@ fn has_word(text: &str, word: &str) -> bool {
 
 fn title_excluded(p: &Profile, title: &str) -> bool {
     let t = title.to_lowercase();
-    p.exclude_titles
-        .iter()
-        .any(|x| has_word(&t, &x.to_lowercase()))
+    p.exclude_titles.iter().any(|x| has_word(&t, &x.to_lowercase()))
 }
 
 fn valid_email(e: &str) -> bool {
@@ -1367,11 +1365,7 @@ async fn main() -> Result<()> {
     if !p.exclude_titles.is_empty() {
         let before = found.len();
         found.retain(|j| !title_excluded(&p, &j.title));
-        println!(
-            "Drop excluded titles: {} of {} kept",
-            found.len(),
-            before
-        );
+        println!("Drop excluded titles: {} of {} kept", found.len(), before);
     }
     let before = found.len();
     found.retain_mut(|j| match post_age_days(&j.posted, today_d) {
