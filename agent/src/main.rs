@@ -58,6 +58,9 @@ struct Profile {
     min_score_for_cover_letter: i64,
     #[serde(default = "default_searches_per_run")]
     searches_per_run: usize,
+    /// Web-search checks per run that a top job is still open (0 turns them off)
+    #[serde(default = "default_open_checks")]
+    max_open_checks_per_run: usize,
     /// Drop jobs posted more than this many days ago
     #[serde(default = "default_max_post_age")]
     max_post_age_days: i64,
@@ -77,6 +80,10 @@ fn default_max_post_age() -> i64 {
 
 fn default_searches_per_run() -> usize {
     2
+}
+
+fn default_open_checks() -> usize {
+    3
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -111,6 +118,9 @@ struct Job {
     cover_subject: String,
     #[serde(default)]
     cover_letter: String,
+    /// Date the "still open?" check last ran for this job (empty = never)
+    #[serde(default)]
+    open_checked: String,
 }
 
 struct JobCandidate {
@@ -1035,6 +1045,72 @@ async fn alert_feeds(http: &reqwest::Client, p: &Profile) -> Vec<Job> {
     out
 }
 
+/// Text that job sites show on a closed or removed posting
+fn says_closed(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "no longer accepting applications",
+        "no longer accepting application",
+        "job has expired",
+        "job is expired",
+        "job you are looking for is expired",
+        "position closed",
+        "position has been filled",
+        "this job is no longer available",
+        "job is no longer available",
+        "posting has been removed",
+        "job not found",
+    ]
+    .iter()
+    .any(|x| t.contains(x))
+}
+
+/// Ask Groq web search whether a job is still open.
+/// Some(false) = clearly closed, Some(true) = looks open, None = could not tell.
+async fn check_open(g: &Groq, j: &Job) -> Option<bool> {
+    let system = "You check whether a job posting is still accepting applications, using web search. \
+Search for the posting (its URL, or its title and company) and look at what the job page or the company's careers page says. \
+Closed means you saw clear evidence: text like 'no longer accepting applications', 'expired', 'position closed', 'job not found', \
+or the role missing from the company's own careers page while other roles are listed. If you are not sure, answer unknown. \
+Your final answer must be ONLY this JSON: {\"status\":\"open|closed|unknown\",\"reason\":\"max 15 words\"}";
+    let user = format!(
+        "Is this job still accepting applications?\nTitle: {}\nCompany: {}\nLocation: {}\nURL: {}",
+        j.title, j.company, j.location, j.url
+    );
+    let messages = json!([{"role":"system","content":system},{"role":"user","content":user}]);
+    for model in &g.search_models {
+        if g.is_exhausted(model) {
+            continue;
+        }
+        let extra = if model.starts_with("openai/gpt-oss") {
+            json!({ "tools": [{ "type": "browser_search" }], "tool_choice": "required", "reasoning_effort": "low", "max_completion_tokens": 800 })
+        } else {
+            json!({ "max_completion_tokens": 800 })
+        };
+        let Ok(reply) = g.chat(model, messages.clone(), extra).await else {
+            continue;
+        };
+        // The search tool's own snippet of the job page is the strongest evidence
+        let page_says_closed = reply
+            .pages
+            .iter()
+            .filter(|(_, url, _)| url == &j.url)
+            .any(|(title, _, snippet)| says_closed(&format!("{title} {snippet}")));
+        if page_says_closed {
+            return Some(false);
+        }
+        let status = parse_json_loose(&reply.text)
+            .and_then(|v| v["status"].as_str().map(str::to_lowercase))
+            .unwrap_or_default();
+        return match status.as_str() {
+            "closed" => Some(false),
+            "open" => Some(true),
+            _ => None,
+        };
+    }
+    None
+}
+
 async fn ai_score(g: &Groq, p: &Profile, j: &mut Job) {
     let input = json!({
         "candidate_summary": p.summary,
@@ -1433,7 +1509,52 @@ async fn main() -> Result<()> {
             pause().await;
         }
         fresh.sort_by_key(|job| std::cmp::Reverse(job.score));
-        // 5. Cover letters for the best new jobs
+        // 5. Check that the best jobs are still open: new ones first, then saved ones
+        //    not checked in the last 3 days. Jobs found closed are dropped.
+        let mut checks = 0;
+        let mut closed = 0;
+        let recheck_before = (now - Duration::days(3)).format("%Y-%m-%d").to_string();
+        let mut keep = vec![];
+        for mut j in fresh.drain(..) {
+            if checks < p.max_open_checks_per_run && j.score >= p.min_score_for_cover_letter {
+                checks += 1;
+                j.open_checked = today.clone();
+                let open = check_open(g, &j).await;
+                pause().await;
+                if open == Some(false) {
+                    println!("  closed, dropped: {} | {}", j.title, j.company);
+                    closed += 1;
+                    continue;
+                }
+            }
+            keep.push(j);
+        }
+        fresh = keep;
+        let mut order: Vec<usize> = (0..db.jobs.len())
+            .filter(|&i| {
+                let j = &db.jobs[i];
+                j.score >= p.min_score_for_cover_letter && j.open_checked < recheck_before
+            })
+            .collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(db.jobs[i].score));
+        let mut closed_ids = HashSet::new();
+        for i in order {
+            if checks >= p.max_open_checks_per_run {
+                break;
+            }
+            checks += 1;
+            db.jobs[i].open_checked = today.clone();
+            if check_open(g, &db.jobs[i]).await == Some(false) {
+                let j = &db.jobs[i];
+                println!("  closed, removed: {} | {}", j.title, j.company);
+                closed_ids.insert(j.id.clone());
+                closed += 1;
+            }
+            pause().await;
+        }
+        db.jobs.retain(|j| !closed_ids.contains(&j.id));
+        println!("Open checks: {checks}, closed jobs dropped: {closed}");
+        // 6. Cover letters for the best new jobs
         let mut letters = 0;
         for j in fresh.iter_mut() {
             if letters >= p.max_cover_letters_per_run || j.score < p.min_score_for_cover_letter {
@@ -1543,6 +1664,13 @@ mod tests {
         assert!(!title_excluded(&p, "Solutions Engineer, Payments"));
         assert!(!title_excluded(&p, "Backend Engineer (Node.js)"));
         assert!(!title_excluded(&p, "Team Leader Solutions")); // whole words only
+    }
+    #[test]
+    fn closed_text() {
+        assert!(says_closed("This job is no longer accepting applications"));
+        assert!(says_closed("The job you are looking for is expired."));
+        assert!(says_closed("Product Solutions Engineer | Position Closed"));
+        assert!(!says_closed("Backend Engineer - apply now, 3-5 years"));
     }
     #[test]
     fn dates() {

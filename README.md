@@ -126,7 +126,8 @@ Add up to 10 alerts. Good ones:
 
 ## Good to know
 - One day uses about 8 web searches. When `gpt-oss-120b` reaches its daily limit the agent switches to `gpt-oss-20b`; scoring and letters run on Qwen to save search tokens. If every model hits a limit, the run continues with keyword scores.
-- AI web search can occasionally return an old or filled posting. Check the original job page before applying.
+- AI web search can occasionally return an old or filled posting. Each run asks Groq web search whether up to `max_open_checks_per_run` (default 3) of the best jobs (score 60+) are still open – new jobs first, then saved ones not checked for 3 days – and drops those with clear signs of being closed. It can't catch every closed job, so still check the original job page before applying. Set it to `0` to save search tokens.
+- Reusable cover letters: [docs/cover-letter-templates.md](docs/cover-letter-templates.md).
 - Recruiter emails appear only when the posting itself shows one – the agent never guesses emails.
 - GitHub pauses schedules after 60 days with no commits. You'll get an email; re-enable it in the Actions tab, or push any small change.
 - `experience_years` can be a decimal, e.g. `14.5`.
