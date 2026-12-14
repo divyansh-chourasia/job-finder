@@ -33,7 +33,16 @@
     "site:uplers.com remote Node.js developer"
   ],
   "searches_per_run": 2,
-  "alert_feeds": [],
+  "alert_feeds": [
+    "https://www.google.com/alerts/feeds/00383766059021291174/4540498507387329468",
+    "https://www.google.com/alerts/feeds/00383766059021291174/16329859678038766028",
+    "https://www.google.com/alerts/feeds/00383766059021291174/12363987041469849610",
+    "https://www.google.com/alerts/feeds/00383766059021291174/12363987041469853680",
+    "https://www.google.com/alerts/feeds/00383766059021291174/5359289662357215176",
+    "https://www.google.com/alerts/feeds/00383766059021291174/5359289662357216264",
+    "https://www.google.com/alerts/feeds/00383766059021291174/4540498507387329799",
+    "https://www.google.com/alerts/feeds/00383766059021291174/4540498507387330364"
+  ],
   "core_skills": ["javascript", "typescript", "python", "sql", "node.js", "react", "rest api", "api", "apis", "webhooks", "sdk", "integration", "integrations", "payment gateway", "payments", "postman", "fastapi", "mysql", "kafka"],
   "ai_skills": ["llm", "rag", "langchain", "generative ai", "genai", "gen ai", "agentic", "ai agents", "mcp", "prompt engineering"],
   "good_titles": ["solutions engineer", "solution engineer", "implementation engineer", "integration engineer", "integrations engineer", "technical account manager", "forward deployed", "product solutions", "solutions consultant", "technical consultant", "developer relations", "devrel", "software engineer", "sde", "backend", "frontend", "api engineer"],
