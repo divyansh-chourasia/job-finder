@@ -28,13 +28,12 @@ Done so far (Dec 14, 2026):
     a post with no summary keeps its full original text as the summary
 - docs/cover-letter-templates.md: 4 reusable letters (Backend+GenAI, Backend/API,
   Solutions/Implementation, Customer-facing technical), using only facts from my profile.
-- Marked 4 closed jobs (whitefield careers, Simpel Techlabs, DevRev, Google India) as Rejected on the
-  dashboard in Chrome.
+- Marked 4 closed jobs (whitefield careers, Simpel Techlabs, DevRev, Google India) as "Not interested" on
+  the dashboard in Chrome.
 
 Open items:
 - Enable workflows in the fork's Actions tab so the quality check (rustfmt, clippy, tests) runs.
   New unit tests (excluded_titles, closed_text, messy_titles) haven't run yet, and there's no local Rust.
-- Maybe switch the 4 closed jobs from Rejected to "Not interested".
 - After 3–4 days: review job quality, tune searches/filters, watch Groq daily limits,
   and maybe use the 2 free Google Alert slots.
 ```
