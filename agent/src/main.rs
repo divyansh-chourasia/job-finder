@@ -286,7 +286,12 @@ fn strip_html(s: &str) -> String {
         .replace("&gt;", ">")
         .replace("&amp;", "&")
         .replace("&quot;", "\"")
-        .replace("&#39;", "'");
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&middot;", "·")
+        .replace("&rsquo;", "'")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—");
     let t = re.replace_all(&t, " ");
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     Regex::new(r" ([:,.!?;])")
@@ -703,6 +708,143 @@ fn tidy_title(title: &str, company: &str) -> (String, String) {
     (t, company.to_string())
 }
 
+/// Text from a search tool's page view ("L4: # We're hiring…"): its first heading, and
+/// the text without line numbers or links
+fn page_view_text(summary: &str) -> (String, String) {
+    let lines: Vec<String> = summary
+        .lines()
+        .map(|l| {
+            Regex::new(r"^L\d+:\s?")
+                .unwrap()
+                .replace(l, "")
+                .trim()
+                .to_string()
+        })
+        .filter(|l| {
+            !l.is_empty() && l.as_str() != "URL:" && !l.starts_with("http") && !l.starts_with("```")
+        })
+        .collect();
+    let heading = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("# "))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let text = lines.join(" ").replace("# ", "");
+    (heading, text.chars().take(400).collect())
+}
+
+/// Splits what job titles from feeds and search results often carry:
+/// "Integration Engineer at Accenture in India — Bengaluru, India | LinkedIn Jobs",
+/// "We're hiring a DevRel Engineer at Dodo Payments. Bangalore", "X | United States | JobLeads.com".
+/// Returns (title, company, location, summary).
+fn tidy_job(
+    title: &str,
+    company: &str,
+    location: &str,
+    summary: &str,
+) -> (String, String, String, String) {
+    let mut title = title.trim().to_string();
+    let mut company = company.trim().to_string();
+    if company == "Unknown" {
+        company.clear();
+    }
+    let mut location = location.trim().to_string();
+    let mut summary = summary.trim().to_string();
+    // A search tool's raw page view instead of a title
+    if title.contains("viewing lines") || summary.starts_with("L0:") {
+        let (heading, text) = page_view_text(&summary);
+        if !heading.is_empty() {
+            title = heading;
+        }
+        summary = text;
+    }
+    let (t, c) = tidy_title(&title, &company);
+    title = t;
+    company = c;
+    // Site names at the end: "| LinkedIn Jobs", "- Just Join IT", "| JobLeads.com"
+    let site = Regex::new(
+        r"(?i)\s+[|–—-]\s*(LinkedIn Jobs|LinkedIn|Just Join IT|JobLeads\.com|JobLeads|RemoteFront|RemoteOK|Remote OK|We Work Remotely|Wellfound|Himalayas|Glassdoor|Indeed|Naukri\.com|Naukri|Foundit|Instahyre|Cutshort|Hirist|Built In|Jooble|Talent\.com)\s*$",
+    )
+    .unwrap();
+    while site.is_match(&title) {
+        title = site.replace(&title, "").to_string();
+    }
+    // Hiring posts: "We're hiring a Developer Relations Engineer at Dodo Payments. Bangalore…"
+    if let Some(c) = Regex::new(
+        r"^(?i:(?:we(?:'|’)re |we are |i'm |i am |now )?hiring:?\s+(?:an? |for (?:an? )?)?)(.+?)\s+at\s+([A-Z][\w&\-]*(?:\s+[A-Z][\w&\-]*){0,3})(?:[.!,:]|\s|$)",
+    )
+    .unwrap()
+    .captures(&title)
+    {
+        let role = c[1].trim().to_string();
+        if role.split_whitespace().count() <= 8 {
+            if company.is_empty() {
+                // "Celesto Celesto gives…" → "Celesto"
+                let mut words: Vec<&str> = c[2].split_whitespace().collect();
+                words.dedup();
+                company = words.join(" ");
+            }
+            title = role;
+        }
+    }
+    // "Title at Company — Location"
+    if company.is_empty() {
+        if let Some(c) = Regex::new(r"^(.+?) at (.+?)(?:\s+[—–]\s+(.+))?$")
+            .unwrap()
+            .captures(&title)
+        {
+            let (t, co) = (c[1].trim().to_string(), c[2].trim().to_string());
+            if co.split_whitespace().count() <= 8 {
+                if location.is_empty() {
+                    if let Some(l) = c.get(3) {
+                        location = l.as_str().trim().to_string();
+                    }
+                }
+                title = t;
+                company = co;
+            }
+        }
+    }
+    // "Title | Location" left after removing the site name
+    if let Some((t, l)) = title.clone().split_once(" | ") {
+        if location.is_empty() && l.split_whitespace().count() <= 4 {
+            location = l.trim().to_string();
+        }
+        title = t.trim().to_string();
+    }
+    // "Apply for <title> at <company> in <place>…" in LinkedIn snippets
+    if company.is_empty() {
+        if let Some(c) = Regex::new(r"Apply for .+? at (.+?)(?: in |\.\.\.|$)")
+            .unwrap()
+            .captures(&summary)
+        {
+            company = c[1].trim().to_string();
+        }
+    }
+    (title, company, location, summary)
+}
+
+/// Words that show a feed item is about a job opening, not an article
+fn mentions_hiring(title: &str, summary: &str) -> bool {
+    let t = format!("{title} {summary}").to_lowercase();
+    [
+        "is hiring",
+        "are hiring",
+        "we're hiring",
+        "we’re hiring",
+        "now hiring",
+        "#hiring",
+        "apply for",
+        "apply now",
+        "job opening",
+        "job description",
+        "years of experience",
+    ]
+    .iter()
+    .any(|x| t.contains(x))
+}
+
 fn push_job(out: &mut Vec<Job>, candidate: JobCandidate) {
     let JobCandidate {
         title,
@@ -715,7 +857,7 @@ fn push_job(out: &mut Vec<Job>, candidate: JobCandidate) {
         summary,
     } = candidate;
     let url = url.trim();
-    let (title, company) = tidy_title(&title, &company);
+    let (title, company, location, summary) = tidy_job(&title, &company, &location, &summary);
     let (title, company) = (title.as_str(), company.as_str());
     if title.is_empty() || !safe_http_url(url) {
         return;
@@ -1018,6 +1160,10 @@ async fn alert_feeds(http: &reqwest::Client, p: &Profile) -> Vec<Job> {
                 .or_else(|_| chrono::DateTime::parse_from_rfc3339(date_txt.trim()))
                 .map(|d| d.with_timezone(&Kolkata).format("%Y-%m-%d").to_string())
                 .unwrap_or_default();
+            // Skip news and blog articles: keep job pages and items that talk about hiring
+            if !looks_like_job_page(&link) && !mentions_hiring(&title, &summary) {
+                continue;
+            }
             let before = out.len();
             push_job(
                 &mut out,
@@ -1589,12 +1735,19 @@ async fn main() -> Result<()> {
             })
     });
     // Tidy titles and dates of jobs saved by earlier versions
+    db.jobs.retain(|j| {
+        j.source != "Google Alert"
+            || looks_like_job_page(&j.url)
+            || mentions_hiring(&j.title, &j.summary)
+    });
     for j in db.jobs.iter_mut() {
-        let (t, c) = tidy_title(&j.title, &j.company);
+        let (t, c, l, s) = tidy_job(&j.title, &j.company, &j.location, &j.summary);
         j.title = t;
         if !c.is_empty() {
             j.company = c;
         }
+        j.location = l;
+        j.summary = s;
         if let Some(age) = post_age_days(&j.posted, today_d) {
             j.posted = (today_d - Duration::days(age))
                 .format("%Y-%m-%d")
@@ -1664,6 +1817,45 @@ mod tests {
         assert!(!title_excluded(&p, "Solutions Engineer, Payments"));
         assert!(!title_excluded(&p, "Backend Engineer (Node.js)"));
         assert!(!title_excluded(&p, "Team Leader Solutions")); // whole words only
+    }
+    #[test]
+    fn messy_titles() {
+        let t = |title: &str, summary: &str| tidy_job(title, "", "", summary);
+        let (ti, co, lo, _) = t(
+            "Integration Engineer at Accenture in India — Bengaluru, Karnataka, India | LinkedIn Jobs",
+            "",
+        );
+        assert_eq!(ti, "Integration Engineer");
+        assert_eq!(co, "Accenture in India");
+        assert_eq!(lo, "Bengaluru, Karnataka, India");
+        let (ti, co, _, _) = t("Remote CX Agentic Forward Deployed Engineer at Veryon | RemoteFront", "");
+        assert_eq!((ti.as_str(), co.as_str()), ("Remote CX Agentic Forward Deployed Engineer", "Veryon"));
+        let (ti, co, _, _) = t(
+            "We're hiring a Developer Relations Engineer at Dodo Payments. Bangalore, in-office.",
+            "",
+        );
+        assert_eq!((ti.as_str(), co.as_str()), ("Developer Relations Engineer", "Dodo Payments"));
+        let (ti, co, _, _) = t("Hiring: DevRel at Celesto Celesto gives AI agents a computer.", "");
+        assert_eq!((ti.as_str(), co.as_str()), ("DevRel", "Celesto"));
+        let (ti, _, lo, _) = t(
+            "Remote Forward-Deployed AI Engineer, Agentic Solutions | United States | JobLeads.com",
+            "",
+        );
+        assert_eq!(ti, "Remote Forward-Deployed AI Engineer, Agentic Solutions");
+        assert_eq!(lo, "United States");
+        let (ti, _, _, su) = t(
+            "www.linkedin.com - viewing lines [0 - 35] of 35",
+            "L0: \nL1: URL:\nL2: https://www.linkedin.com/posts/x\nL3: ```\nL4: # We are hiring a DevRel Engineer at Acme\nL5: Join us",
+        );
+        assert_eq!(ti, "DevRel Engineer");
+        assert!(!su.contains("L4:") && su.contains("Join us"));
+        let (_, co, _, _) = t(
+            "ServiceNow Engineer - Contractor in USD",
+            "Apply for ServiceNow Engineer - Contractor in USD at BE Consultancy Group in India... more",
+        );
+        assert_eq!(co, "BE Consultancy Group");
+        assert!(!mentions_hiring("1 in 4 Hacker News Hiring Posts Now Mention AI Agents", "Bar chart: skills"));
+        assert!(mentions_hiring("Engineer", "Veryon's CX organization is hiring an engineer"));
     }
     #[test]
     fn closed_text() {
