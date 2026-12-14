@@ -32,8 +32,7 @@ Done so far (Dec 14, 2026):
   the dashboard in Chrome.
 
 Open items:
-- Enable workflows in the fork's Actions tab so the quality check (rustfmt, clippy, tests) runs.
-  New unit tests (excluded_titles, closed_text, messy_titles) haven't run yet, and there's no local Rust.
+- Confirm the first scheduled run happens on 15 Dec after 10 AM IST (dashboard "Updated" time changes).
 - After 3–4 days: review job quality, tune searches/filters, watch Groq daily limits,
   and maybe use the 2 free Google Alert slots.
 ```
