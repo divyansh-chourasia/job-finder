@@ -759,6 +759,7 @@ fn tidy_job(
         }
         summary = text;
     }
+    summary = strip_html(&summary);
     let (t, c) = tidy_title(&title, &company);
     title = t;
     company = c;
@@ -788,6 +789,21 @@ fn tidy_job(
             title = role;
         }
     }
+    // "Google DeepMind is hiring a Staff DevRel Engineer to join…"
+    if company.is_empty() {
+        if let Some(c) = Regex::new(r"^(.{2,60}?) is hiring (?:an? )?(.+?)(?: to | for | in |[.!]|$)")
+            .unwrap()
+            .captures(&title)
+        {
+            company = c[1].trim().to_string();
+            title = c[2].trim().to_string();
+        }
+    }
+    // "We're Hiring: Senior DevRel Engineer" with no company
+    title = Regex::new(r"^(?i:(?:we(?:'|’)re |we are |now )?hiring:?\s+(?:an? )?)")
+        .unwrap()
+        .replace(&title, "")
+        .to_string();
     // "Title at Company — Location"
     if company.is_empty() {
         if let Some(c) = Regex::new(r"^(.+?) at (.+?)(?:\s+[—–]\s+(.+))?$")
@@ -808,7 +824,7 @@ fn tidy_job(
     }
     // "Title | Location" left after removing the site name
     if let Some((t, l)) = title.clone().split_once(" | ") {
-        if location.is_empty() && l.split_whitespace().count() <= 4 {
+        if location.is_empty() && looks_like_place(l) {
             location = l.trim().to_string();
         }
         title = t.trim().to_string();
@@ -823,6 +839,19 @@ fn tidy_job(
         }
     }
     (title, company, location, summary)
+}
+
+/// "United States", "Bengaluru, India", "Remote" – not a person's or company's name
+fn looks_like_place(text: &str) -> bool {
+    let t = text.to_lowercase();
+    t.split_whitespace().count() <= 5
+        && [
+            "india", "remote", "united", "states", "kingdom", "usa", "uk", "europe", "worldwide",
+            "anywhere", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "chennai",
+            "delhi", "noida", "gurugram", "gurgaon", "singapore", "canada", "germany", "poland",
+        ]
+        .iter()
+        .any(|w| has_word(&t, w))
 }
 
 /// Words that show a feed item is about a job opening, not an article
@@ -1854,6 +1883,15 @@ mod tests {
             "Apply for ServiceNow Engineer - Contractor in USD at BE Consultancy Group in India... more",
         );
         assert_eq!(co, "BE Consultancy Group");
+        let (ti, co, _, _) = t(
+            "Google DeepMind is hiring a Staff Developer Relations Engineer to join the team",
+            "",
+        );
+        assert_eq!((ti.as_str(), co.as_str()), ("Staff Developer Relations Engineer", "Google DeepMind"));
+        let (ti, _, lo, _) = t("We’re Hiring: Senior DevRel Engineer | Subhash Chandra", "");
+        assert_eq!((ti.as_str(), lo.as_str()), ("Senior DevRel Engineer", ""));
+        let (_, _, _, su) = t("Engineer", "Veryon is hiring&nbsp;... Jobs &middot; More");
+        assert_eq!(su, "Veryon is hiring... Jobs · More");
         assert!(!mentions_hiring("1 in 4 Hacker News Hiring Posts Now Mention AI Agents", "Bar chart: skills"));
         assert!(mentions_hiring("Engineer", "Veryon's CX organization is hiring an engineer"));
     }
